@@ -121,4 +121,54 @@ public class MdbToolsVerificationTests
             Console.WriteLine($"\nTemp file left at: {tempPath}");
         }
     }
+
+    [Fact]
+    public void VerifyDelete_CreatesFileReadableByMdbtools()
+    {
+        var tempPath = Path.Combine(Path.GetTempPath(), $"mdbtools_verify_delete_{Guid.NewGuid()}.mdb");
+        File.Copy(OnlinePath, tempPath, overwrite: true);
+        
+        try
+        {
+            int originalCount;
+            string deletedPersona;
+            
+            // Get original count and the persona of the row we'll delete
+            using (var mdbFile = MdbFile.Open(tempPath))
+            {
+                var table = mdbFile.ReadTable("Player");
+                var rows = mdbFile.ReadRows(table).ToList();
+                originalCount = rows.Count;
+                deletedPersona = rows[1].GetValue<string>("Persona") ?? "Unknown";
+            }
+
+            // Delete row 1
+            using (var mdbFile = MdbFile.OpenForWriting(tempPath))
+            {
+                var table = mdbFile.ReadTable("Player");
+                Assert.NotNull(table);
+                
+                mdbFile.DeleteRow(table, 1);
+            }
+
+            // Verify we can read it back
+            using (var mdbFile = MdbFile.Open(tempPath))
+            {
+                var table = mdbFile.ReadTable("Player");
+                Assert.NotNull(table);
+                var rows = mdbFile.ReadRows(table).ToList();
+                
+                Assert.Equal(originalCount - 1, rows.Count);
+            }
+
+            Console.WriteLine($"\n=== VERIFY DELETE WITH MDBTOOLS ===");
+            Console.WriteLine($"Run: mdb-export '{tempPath}' Player | wc -l");
+            Console.WriteLine($"Expected: Should have {originalCount} lines (header + {originalCount - 1} data rows, previously {originalCount + 1})");
+            Console.WriteLine($"Deleted persona was: {deletedPersona}");
+        }
+        finally
+        {
+            Console.WriteLine($"\nTemp file left at: {tempPath}");
+        }
+    }
 }

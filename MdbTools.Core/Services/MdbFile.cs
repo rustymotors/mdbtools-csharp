@@ -272,8 +272,8 @@ public sealed class MdbFile : IDisposable
         var rowOffsetTableStart = Version == MdbFileVersion.Jet3 ? 10 : 14;
         var rowOffset = ReadInt16(dataPage, rowOffsetTableStart + rowIndex * 2);
         
-        // Handle deleted rows
-        if ((rowOffset & 0x8000) != 0)
+        // Handle deleted rows (0x4000 = delflag)
+        if ((rowOffset & 0x4000) != 0)
             return null;
         
         // Handle lookup/overflow flag
@@ -629,8 +629,8 @@ public sealed class MdbFile : IDisposable
         var rowOffsetTableStart = Version == MdbFileVersion.Jet3 ? 10 : 14;
         var rowOffset = ReadInt16(page, rowOffsetTableStart + rowIndex * 2);
 
-        // Handle deleted rows
-        if ((rowOffset & 0x8000) != 0)
+        // Handle deleted rows (0x4000 = delflag)
+        if ((rowOffset & 0x4000) != 0)
             return null;
 
         // Handle lookup/overflow flag
@@ -1014,6 +1014,60 @@ public sealed class MdbFile : IDisposable
         
         // Update the table row count in the TDEF page
         UpdateTableRowCount(table.TableDefPage, 1);
+    }
+
+    /// <summary>
+    /// Deletes a row from a table by marking it as deleted.
+    /// </summary>
+    /// <param name="table">The table containing the row.</param>
+    /// <param name="rowIndex">The zero-based index of the row to delete.</param>
+    public void DeleteRow(MdbTable table, int rowIndex)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        
+        if (!IsWritable)
+            throw new InvalidOperationException("File is not open for writing. Use OpenForWriting() instead of Open().");
+
+        if (Version != MdbFileVersion.Jet3)
+            throw new NotSupportedException("Write support is only available for JET3 databases.");
+
+        // Find the page containing the row
+        var dataPages = FindDataPagesForTable(table.TableDefPage);
+        
+        int currentRowIndex = 0;
+        foreach (var pageNum in dataPages)
+        {
+            var page = ReadPage(pageNum);
+            var rowCount = ReadInt16(page, _format.RowCountOffset);
+            
+            for (int i = 0; i < rowCount; i++)
+            {
+                var rowOffset = ReadInt16(page, _format.RowCountOffset + 2 + i * 2);
+                
+                // Skip already deleted rows (0x4000 flag)
+                if ((rowOffset & 0x4000) != 0)
+                    continue;
+                
+                if (currentRowIndex == rowIndex)
+                {
+                    // Found the row - mark it as deleted by setting 0x4000 flag
+                    var newOffset = (short)(rowOffset | 0x4000);
+                    BitConverter.TryWriteBytes(page.AsSpan(_format.RowCountOffset + 2 + i * 2, 2), newOffset);
+                    
+                    // Write the modified page back
+                    WritePage(pageNum, page);
+                    
+                    // Update the table row count in the TDEF page
+                    UpdateTableRowCount(table.TableDefPage, -1);
+                    
+                    return;
+                }
+                
+                currentRowIndex++;
+            }
+        }
+        
+        throw new ArgumentOutOfRangeException(nameof(rowIndex), $"Row index {rowIndex} not found in table.");
     }
 
     /// <summary>

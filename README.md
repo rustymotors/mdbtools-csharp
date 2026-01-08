@@ -94,6 +94,9 @@ mdbFile.InsertRow(table, new Dictionary<string, object?>
     { "Persona", "New Player" },
     { "BankBalance", 50000 }
 });
+
+// Delete a row
+mdbFile.DeleteRow(table, rowIndex: 1);
 ```
 
 ## Supported Column Types
@@ -139,6 +142,7 @@ The main class for interacting with MDB files.
 - `ReadRows(MdbTable table)` - Enumerates all rows in a table
 - `UpdateRow(MdbTable table, int rowIndex, Dictionary<string, object?> values)` - Updates a row
 - `InsertRow(MdbTable table, Dictionary<string, object?> values)` - Inserts a new row
+- `DeleteRow(MdbTable table, int rowIndex)` - Deletes a row
 
 ### MdbTable
 
@@ -195,7 +199,6 @@ Contributions are welcome! Please feel free to submit issues and pull requests.
 ### Future Improvements
 
 - [ ] Full JET4 write support
-- [ ] Row deletion
 - [ ] Index support
 - [ ] Query execution
 - [ ] Schema modification

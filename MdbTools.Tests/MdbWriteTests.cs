@@ -178,4 +178,56 @@ public class MdbWriteTests
             File.Delete(tempPath);
         }
     }
+
+    [Fact]
+    public void DeleteRow_RemovesRow()
+    {
+        var tempPath = GetTempCopyPath();
+        try
+        {
+            int originalRowCount;
+            int playerIdToDelete;
+            
+            // Get original row count and the ID of the row we'll delete
+            using (var mdbFile = MdbFile.Open(tempPath))
+            {
+                var table = mdbFile.ReadTable("Player");
+                Assert.NotNull(table);
+                var rows = mdbFile.ReadRows(table).ToList();
+                originalRowCount = rows.Count;
+                
+                // Get the PlayerID of the second row (index 1)
+                playerIdToDelete = Convert.ToInt32(rows[1].GetValue("PlayerID"));
+            }
+
+            // Delete the second row
+            using (var mdbFile = MdbFile.OpenForWriting(tempPath))
+            {
+                var table = mdbFile.ReadTable("Player");
+                Assert.NotNull(table);
+                
+                mdbFile.DeleteRow(table, 1);
+            }
+
+            // Verify the delete
+            using (var mdbFile = MdbFile.Open(tempPath))
+            {
+                var table = mdbFile.ReadTable("Player");
+                Assert.NotNull(table);
+                var rows = mdbFile.ReadRows(table).ToList();
+                
+                // Row count should be one less
+                Assert.Equal(originalRowCount - 1, rows.Count);
+                
+                // The deleted row should no longer exist
+                var deletedRow = rows.FirstOrDefault(r => 
+                    Convert.ToInt32(r.GetValue("PlayerID")) == playerIdToDelete);
+                Assert.Null(deletedRow);
+            }
+        }
+        finally
+        {
+            File.Delete(tempPath);
+        }
+    }
 }
