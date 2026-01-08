@@ -99,6 +99,26 @@ mdbFile.InsertRow(table, new Dictionary<string, object?>
 mdbFile.DeleteRow(table, rowIndex: 1);
 ```
 
+### Reading Stored Queries
+
+```csharp
+using MdbTools.Core.Services;
+
+using var mdbFile = MdbFile.Open("path/to/database.mdb");
+
+// List all queries
+var queryNames = mdbFile.GetQueryNames();
+foreach (var name in queryNames)
+{
+    Console.WriteLine($"Query: {name}");
+}
+
+// Get the SQL for a specific query
+var sql = mdbFile.GetQuerySql("Current Product List");
+Console.WriteLine(sql);
+// Output: SELECT [Product List].ProductID, [Product List].ProductName FROM [Products] ...
+```
+
 ## Supported Column Types
 
 | Type | C# Type | Read | Write |
@@ -143,6 +163,8 @@ The main class for interacting with MDB files.
 - `UpdateRow(MdbTable table, int rowIndex, Dictionary<string, object?> values)` - Updates a row
 - `InsertRow(MdbTable table, Dictionary<string, object?> values)` - Inserts a new row
 - `DeleteRow(MdbTable table, int rowIndex)` - Deletes a row
+- `GetQueryNames()` - Returns a list of stored query names
+- `GetQuerySql(string queryName)` - Returns the SQL definition of a stored query
 
 ### MdbTable
 

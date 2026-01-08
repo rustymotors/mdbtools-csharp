@@ -203,6 +203,164 @@ public sealed class MdbFile : IDisposable
             .ToList();
     }
 
+    /// <summary>
+    /// Gets the names of all queries in the database.
+    /// </summary>
+    public IReadOnlyList<string> GetQueryNames()
+    {
+        return ReadCatalog(MdbObjectType.Query)
+            .Select(e => e.Name)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Gets the SQL definition of a stored query.
+    /// </summary>
+    /// <param name="queryName">The name of the query.</param>
+    /// <returns>The SQL string, or null if the query is not found.</returns>
+    public string? GetQuerySql(string queryName)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        // Find the query in the catalog
+        var catalog = ReadCatalog(MdbObjectType.Query);
+        var queryEntry = catalog.FirstOrDefault(e => 
+            string.Equals(e.Name, queryName, StringComparison.OrdinalIgnoreCase));
+        
+        if (queryEntry == null)
+            return null;
+
+        // Get the query's object ID from MSysObjects
+        var queryId = GetQueryObjectId(queryName);
+        if (queryId == null)
+            return null;
+
+        // Find MSysQueries table
+        var sysQueriesEntry = ReadCatalog()
+            .FirstOrDefault(e => e.Name == "MSysQueries");
+        
+        if (sysQueriesEntry == null)
+            return null;
+
+        // Read MSysQueries table
+        var sysQueriesTable = ReadTable("MSysQueries");
+        if (sysQueriesTable == null)
+            return null;
+
+        // Parse the query definition from MSysQueries
+        return BuildQuerySql(sysQueriesTable, queryId);
+    }
+
+    /// <summary>
+    /// Gets the object ID for a query from MSysObjects.
+    /// </summary>
+    private int? GetQueryObjectId(string queryName)
+    {
+        var sysObjectsTable = ReadTableFromPage(CatalogPage, "MSysObjects");
+        if (sysObjectsTable == null)
+            return null;
+
+        foreach (var row in ReadRows(sysObjectsTable))
+        {
+            var name = row.GetValue<string>("Name");
+            if (string.Equals(name, queryName, StringComparison.OrdinalIgnoreCase))
+            {
+                var id = row.GetValue("Id");
+                if (id != null)
+                    return Convert.ToInt32(id);
+            }
+        }
+        
+        return null;
+    }
+
+    /// <summary>
+    /// Builds the SQL statement from MSysQueries rows.
+    /// </summary>
+    private string? BuildQuerySql(MdbTable sysQueriesTable, int? queryId)
+    {
+        var predicate = "";
+        var columns = new List<string>();
+        var tables = new List<string>();
+        var whereClause = "";
+        var orderBy = "";
+
+        foreach (var row in ReadRows(sysQueriesTable))
+        {
+            var objectId = row.GetValue("ObjectId");
+            if (objectId == null || Convert.ToInt32(objectId) != queryId)
+                continue;
+
+            var attribute = row.GetValue("Attribute");
+            var expression = row.GetValue<string>("Expression") ?? "";
+            var name1 = row.GetValue<string>("Name1") ?? "";
+            var flag = row.GetValue("Flag");
+            var flagInt = flag != null ? Convert.ToInt32(flag) : 0;
+
+            if (attribute == null)
+                continue;
+
+            switch (Convert.ToInt32(attribute))
+            {
+                case 3: // predicate (DISTINCT, TOP, etc.)
+                    if ((flagInt & 0x30) != 0)
+                    {
+                        predicate = $" TOP {name1}";
+                        if ((flagInt & 0x20) != 0)
+                            predicate += " PERCENT";
+                    }
+                    else if ((flagInt & 0x8) != 0)
+                    {
+                        predicate = " DISTINCTROW";
+                    }
+                    else if ((flagInt & 0x2) != 0)
+                    {
+                        predicate = " DISTINCT";
+                    }
+                    break;
+
+                case 5: // table name
+                    if (!string.IsNullOrEmpty(name1))
+                        tables.Add($"[{name1}]");
+                    break;
+
+                case 6: // column name
+                    if (!string.IsNullOrEmpty(expression))
+                        columns.Add(expression);
+                    break;
+
+                case 8: // where clause
+                    whereClause = expression;
+                    break;
+
+                case 11: // order by
+                    if (!string.IsNullOrEmpty(expression))
+                    {
+                        orderBy = $"ORDER BY {expression}";
+                        if (name1 == "D")
+                            orderBy += " DESC";
+                    }
+                    break;
+            }
+        }
+
+        if (tables.Count == 0)
+            return null;
+
+        var columnsStr = columns.Count > 0 ? string.Join(", ", columns) : "*";
+        var tablesStr = string.Join(", ", tables);
+
+        var sql = $"SELECT{predicate} {columnsStr} FROM {tablesStr}";
+        
+        if (!string.IsNullOrEmpty(whereClause))
+            sql += $" WHERE {whereClause}";
+        
+        if (!string.IsNullOrEmpty(orderBy))
+            sql += $" {orderBy}";
+
+        return sql;
+    }
+
     private List<MdbCatalogEntry> ReadCatalogInternal()
     {
         var entries = new List<MdbCatalogEntry>();
