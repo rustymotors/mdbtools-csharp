@@ -20,14 +20,15 @@ public class SimpleQueryExecutor
     /// Executes a stored query by name and returns the results.
     /// </summary>
     /// <param name="queryName">The name of the stored query.</param>
+    /// <param name="parameters">Optional parameters to substitute in the query.</param>
     /// <returns>Query results, or null if query not found.</returns>
-    public QueryResult? ExecuteStoredQuery(string queryName)
+    public QueryResult? ExecuteStoredQuery(string queryName, IDictionary<string, object?>? parameters = null)
     {
         var sql = _mdbFile.GetQuerySql(queryName);
         if (sql == null)
             return null;
 
-        return ExecuteSql(sql);
+        return ExecuteSql(sql, parameters);
     }
 
     /// <summary>
@@ -35,9 +36,16 @@ public class SimpleQueryExecutor
     /// Supports: SELECT columns FROM table [WHERE conditions] [ORDER BY column]
     /// </summary>
     /// <param name="sql">The SQL query to execute.</param>
+    /// <param name="parameters">Optional parameters to substitute in the query (e.g., [paramName] placeholders).</param>
     /// <returns>Query results.</returns>
-    public QueryResult ExecuteSql(string sql)
+    public QueryResult ExecuteSql(string sql, IDictionary<string, object?>? parameters = null)
     {
+        // Substitute parameters
+        if (parameters != null)
+        {
+            sql = SubstituteParameters(sql, parameters);
+        }
+
         var parsed = ParseQuery(sql);
         
         if (parsed.Tables.Count == 0)
@@ -86,76 +94,156 @@ public class SimpleQueryExecutor
         };
     }
 
+    private const int MaxJoinRows = 100000; // Safety limit
+
     private QueryResult ExecuteJoinQuery(ParsedQuery parsed)
     {
-        // Simple nested loop join for 2 tables
-        if (parsed.Tables.Count != 2)
-            throw new NotSupportedException("Only 2-table joins are currently supported.");
-
-        var table1Name = parsed.Tables[0];
-        var table2Name = parsed.Tables[1];
-
-        var table1 = _mdbFile.ReadTable(table1Name) 
-            ?? throw new ArgumentException($"Table not found: {table1Name}");
-        var table2 = _mdbFile.ReadTable(table2Name) 
-            ?? throw new ArgumentException($"Table not found: {table2Name}");
-
-        var rows1 = _mdbFile.ReadRows(table1).ToList();
-        var rows2 = _mdbFile.ReadRows(table2).ToList();
-
-        // Try to find join condition in WHERE clause
-        var joinCondition = FindJoinCondition(parsed.WhereClause, table1Name, table2Name, table1, table2);
-
-        var resultRows = new List<Dictionary<string, object?>>();
-
-        foreach (var r1 in rows1)
+        // Load all tables
+        var tables = new List<(string Name, MdbTable Table, List<MdbRow> Rows)>();
+        foreach (var tableName in parsed.Tables)
         {
-            foreach (var r2 in rows2)
+            var table = _mdbFile.ReadTable(tableName)
+                ?? throw new ArgumentException($"Table not found: {tableName}");
+            var rows = _mdbFile.ReadRows(table).ToList();
+            tables.Add((tableName, table, rows));
+        }
+
+        // Check if cross product would be too large
+        long estimatedRows = 1;
+        foreach (var (_, _, rows) in tables)
+            estimatedRows *= rows.Count;
+        
+        if (estimatedRows > MaxJoinRows)
+        {
+            throw new InvalidOperationException(
+                $"Query would produce ~{estimatedRows:N0} row combinations. " +
+                $"Limit is {MaxJoinRows:N0}. Use a simpler query or filter tables first.");
+        }
+
+        // Start with cross product of all tables (nested loop join)
+        var resultRows = new List<Dictionary<string, object?>>();
+        
+        // Initialize with first table
+        foreach (var row in tables[0].Rows)
+        {
+            var combined = CreateRowDict(tables[0].Name, tables[0].Table, row);
+            resultRows.Add(combined);
+        }
+
+        // Cross join with each subsequent table, applying WHERE early if possible
+        for (int t = 1; t < tables.Count; t++)
+        {
+            var newResults = new List<Dictionary<string, object?>>();
+            var (tableName, table, rows) = tables[t];
+
+            foreach (var existingRow in resultRows)
             {
-                if (joinCondition == null || EvaluateJoinCondition(r1, r2, joinCondition.Value, table1, table2))
+                foreach (var newRow in rows)
                 {
-                    // Combine rows
-                    var combined = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                    // Create combined row
+                    var combined = new Dictionary<string, object?>(existingRow, StringComparer.OrdinalIgnoreCase);
                     
-                    foreach (var col in table1.Columns)
-                        combined[$"{table1Name}.{col.Name}"] = r1[col.Name];
-                    
-                    foreach (var col in table2.Columns)
-                        combined[$"{table2Name}.{col.Name}"] = r2[col.Name];
-
-                    // Also add unqualified names for convenience
-                    foreach (var col in table1.Columns)
+                    foreach (var col in table.Columns)
+                    {
+                        combined[$"{tableName}.{col.Name}"] = newRow[col.Name];
                         if (!combined.ContainsKey(col.Name))
-                            combined[col.Name] = r1[col.Name];
+                            combined[col.Name] = newRow[col.Name];
+                    }
                     
-                    foreach (var col in table2.Columns)
-                        if (!combined.ContainsKey(col.Name))
-                            combined[col.Name] = r2[col.Name];
-
-                    resultRows.Add(combined);
+                    // Apply WHERE clause early to reduce intermediate results
+                    if (parsed.WhereClause == null || EvaluateWhereOnDict(combined, parsed.WhereClause))
+                    {
+                        newResults.Add(combined);
+                    }
+                    
+                    // Safety check
+                    if (newResults.Count > MaxJoinRows)
+                        throw new InvalidOperationException($"Result exceeded {MaxJoinRows:N0} rows. Add more WHERE conditions.");
                 }
             }
+            resultRows = newResults;
         }
 
         // Build result columns
         var allColumns = new List<string>();
         if (parsed.Columns.Contains("*"))
         {
-            allColumns.AddRange(table1.Columns.Select(c => c.Name));
-            allColumns.AddRange(table2.Columns.Select(c => c.Name));
+            foreach (var (name, table, _) in tables)
+                allColumns.AddRange(table.Columns.Select(c => c.Name));
+            // Remove duplicates while preserving order
+            allColumns = allColumns.Distinct().ToList();
         }
         else
         {
-            allColumns.AddRange(parsed.Columns);
+            allColumns.AddRange(parsed.Columns.Select(c => ExtractColumnName(c)));
         }
 
         return new QueryResult
         {
             Columns = allColumns,
             Rows = resultRows.Select(d => allColumns.Select(c => 
-                d.TryGetValue(c, out var v) ? v : null).ToArray()).ToList(),
+            {
+                if (d.TryGetValue(c, out var v)) return v;
+                // Try with table prefix
+                foreach (var (name, _, _) in tables)
+                    if (d.TryGetValue($"{name}.{c}", out var v2)) return v2;
+                return null;
+            }).ToArray()).ToList(),
             RowCount = resultRows.Count
         };
+    }
+
+    private Dictionary<string, object?> CreateRowDict(string tableName, MdbTable table, MdbRow row)
+    {
+        var dict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var col in table.Columns)
+        {
+            dict[$"{tableName}.{col.Name}"] = row[col.Name];
+            dict[col.Name] = row[col.Name];
+        }
+        return dict;
+    }
+
+    private bool EvaluateWhereOnDict(Dictionary<string, object?> row, string whereClause)
+    {
+        // Handle AND conditions
+        if (whereClause.Contains(" AND ", StringComparison.OrdinalIgnoreCase))
+        {
+            var parts = Regex.Split(whereClause, @"\s+AND\s+", RegexOptions.IgnoreCase);
+            return parts.All(p => EvaluateWhereOnDict(row, p.Trim()));
+        }
+
+        // Handle OR conditions
+        if (whereClause.Contains(" OR ", StringComparison.OrdinalIgnoreCase))
+        {
+            var parts = Regex.Split(whereClause, @"\s+OR\s+", RegexOptions.IgnoreCase);
+            return parts.Any(p => EvaluateWhereOnDict(row, p.Trim()));
+        }
+
+        // Parse condition: [Table.]Column operator value
+        var match = Regex.Match(whereClause,
+            @"\(?[\[\s]*(?:(\w+)\.)?(\w+)[\]\s]*\)?\s*(=|<>|!=|>=|<=|>|<|LIKE)\s*['""]?([^'""]+)['""]?",
+            RegexOptions.IgnoreCase);
+
+        if (!match.Success)
+            return true;
+
+        var tablePrefix = match.Groups[1].Value;
+        var columnName = match.Groups[2].Value;
+        var op = match.Groups[3].Value.ToUpperInvariant();
+        var value = match.Groups[4].Value.Trim();
+
+        // Look up the value
+        object? rowValue = null;
+        
+        if (!string.IsNullOrEmpty(tablePrefix) && row.TryGetValue($"{tablePrefix}.{columnName}", out rowValue))
+        { }
+        else if (row.TryGetValue(columnName, out rowValue))
+        { }
+        else
+            return true; // Column not found, include row
+
+        return CompareValues(rowValue, op, value);
     }
 
     private ParsedQuery ParseQuery(string sql)
@@ -445,6 +533,38 @@ public class SimpleQueryExecutor
         {
             return false;
         }
+    }
+
+    private string SubstituteParameters(string sql, IDictionary<string, object?> parameters)
+    {
+        foreach (var param in parameters)
+        {
+            // Replace [paramName] with the value
+            var placeholder = $"[{param.Key}]";
+            var value = FormatParameterValue(param.Value);
+            sql = sql.Replace(placeholder, value, StringComparison.OrdinalIgnoreCase);
+            
+            // Also try without brackets for some Access queries
+            sql = Regex.Replace(sql, $@"=\s*{Regex.Escape(param.Key)}\b", $"= {value}", RegexOptions.IgnoreCase);
+        }
+        return sql;
+    }
+
+    private string FormatParameterValue(object? value)
+    {
+        if (value == null)
+            return "NULL";
+        
+        if (value is string s)
+            return $"'{s.Replace("'", "''")}'";
+        
+        if (value is DateTime dt)
+            return $"#{dt:MM/dd/yyyy HH:mm:ss}#";
+        
+        if (value is bool b)
+            return b ? "True" : "False";
+        
+        return value.ToString() ?? "NULL";
     }
 
     private class ParsedQuery

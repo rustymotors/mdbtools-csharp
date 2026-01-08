@@ -212,7 +212,20 @@ var customResult = mdbFile.ExecuteSql("SELECT CustomerID, CompanyName FROM Custo
 Console.WriteLine(customResult.ToTableString());
 ```
 
-**Note:** The query executor supports basic SELECT statements with WHERE, ORDER BY, and simple 2-table JOINs. Complex Access-specific query features may not be fully supported.
+**Note:** The query executor supports SELECT with WHERE, ORDER BY, and multi-table JOINs. 
+Complex queries with large tables may hit the 100,000 row safety limit.
+
+**With parameters:**
+```csharp
+// Execute query with parameters
+var result = mdb.ExecuteQuery("Part_SelectAllChildren", 
+    new Dictionary<string, object?> { { "curPart", 123 } });
+
+// Or with SQL
+var filtered = mdb.ExecuteSql(
+    "SELECT * FROM Customers WHERE Country = [country]",
+    new Dictionary<string, object?> { { "country", "Germany" } });
+```
 
 ## Supported Column Types
 

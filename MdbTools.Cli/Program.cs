@@ -62,7 +62,7 @@ Commands:
   schema <file> <table>          Show table schema (columns)
   export <file> <table>          Export table data as CSV
   query|view <file> <name>       Show SQL for a stored query/view
-  exec <file> <query-name>       Execute a stored query and show results
+  exec <file> <query> [params]    Execute a stored query (use param=value for parameters)
   sql <file> <sql>               Execute SQL query (SELECT only)
 
 Options:
@@ -327,18 +327,39 @@ Examples:
     {
         if (args.Length < 3)
         {
-            Console.Error.WriteLine("Usage: mdbtools exec <file> <query-name>");
+            Console.Error.WriteLine("Usage: mdbtools exec <file> <query-name> [param=value ...]");
+            Console.Error.WriteLine("Example: mdbtools exec db.mdb Part_SelectAllChildren curPart=123");
             return 1;
         }
 
         var filePath = args[1];
         var queryName = args[2];
         
+        // Parse parameters (param=value format)
+        var parameters = new Dictionary<string, object?>();
+        for (int i = 3; i < args.Length; i++)
+        {
+            var parts = args[i].Split('=', 2);
+            if (parts.Length == 2)
+            {
+                var paramName = parts[0].Trim();
+                var paramValue = parts[1].Trim();
+                
+                // Try to parse as number
+                if (int.TryParse(paramValue, out var intVal))
+                    parameters[paramName] = intVal;
+                else if (double.TryParse(paramValue, out var doubleVal))
+                    parameters[paramName] = doubleVal;
+                else
+                    parameters[paramName] = paramValue;
+            }
+        }
+        
         using var mdb = MdbFile.Open(filePath);
         
         try
         {
-            var result = mdb.ExecuteQuery(queryName);
+            var result = mdb.ExecuteQuery(queryName, parameters.Count > 0 ? parameters : null);
             
             if (result == null)
             {

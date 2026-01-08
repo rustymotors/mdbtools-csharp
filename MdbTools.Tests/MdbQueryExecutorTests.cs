@@ -101,4 +101,53 @@ public class MdbQueryExecutorTests
         Console.WriteLine($"\n=== Query Results ({result.RowCount} rows) ===\n");
         Console.WriteLine(result.ToTableString());
     }
+
+    [Fact]
+    public void ExecuteSql_WithParameters_SubstitutesValues()
+    {
+        using var mdbFile = MdbFile.Open(NwindPath);
+        
+        var result = mdbFile.ExecuteSql(
+            "SELECT * FROM Customers WHERE Country = [targetCountry]",
+            new Dictionary<string, object?> { { "targetCountry", "Germany" } }
+        );
+        
+        Assert.NotNull(result);
+        Assert.Equal(11, result.RowCount); // 11 German customers
+    }
+
+    [Fact]
+    public void ExecuteSql_WithNumericParameter_SubstitutesValues()
+    {
+        using var mdbFile = MdbFile.Open(NwindPath);
+        
+        var result = mdbFile.ExecuteSql(
+            "SELECT * FROM Products WHERE CategoryID = [catId]",
+            new Dictionary<string, object?> { { "catId", 1 } }
+        );
+        
+        Assert.NotNull(result);
+        Assert.True(result.RowCount > 0);
+    }
+
+    [Fact]
+    public void ExecuteQuery_WithParameters_Works()
+    {
+        using var mdbFile = MdbFile.Open(OnlinePath);
+        
+        // First find a valid part ID
+        var parts = mdbFile.ExecuteSql("SELECT PartID FROM Part");
+        Assert.NotNull(parts);
+        
+        if (parts.RowCount > 0)
+        {
+            var partId = parts.Rows[0][0];
+            
+            var result = mdbFile.ExecuteQuery("Part_SelectAllChildren", 
+                new Dictionary<string, object?> { { "curPart", partId } });
+            
+            Assert.NotNull(result);
+            // Result may be empty if no children, but should not error
+        }
+    }
 }

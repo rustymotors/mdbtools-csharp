@@ -283,11 +283,12 @@ public sealed class MdbFile : IDisposable
     /// Executes a stored query/view by name and returns the results.
     /// </summary>
     /// <param name="queryName">The name of the stored query.</param>
+    /// <param name="parameters">Optional parameters to substitute (e.g., { "curPart", 123 }).</param>
     /// <returns>Query results, or null if query not found.</returns>
-    public QueryResult? ExecuteQuery(string queryName)
+    public QueryResult? ExecuteQuery(string queryName, IDictionary<string, object?>? parameters = null)
     {
         var executor = new SimpleQueryExecutor(this);
-        return executor.ExecuteStoredQuery(queryName);
+        return executor.ExecuteStoredQuery(queryName, parameters);
     }
 
     /// <summary>
@@ -295,11 +296,12 @@ public sealed class MdbFile : IDisposable
     /// Supports: SELECT columns FROM table [WHERE conditions] [ORDER BY column]
     /// </summary>
     /// <param name="sql">The SQL query to execute.</param>
+    /// <param name="parameters">Optional parameters to substitute.</param>
     /// <returns>Query results.</returns>
-    public QueryResult ExecuteSql(string sql)
+    public QueryResult ExecuteSql(string sql, IDictionary<string, object?>? parameters = null)
     {
         var executor = new SimpleQueryExecutor(this);
-        return executor.ExecuteSql(sql);
+        return executor.ExecuteSql(sql, parameters);
     }
 
     /// <summary>
