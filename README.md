@@ -50,6 +50,14 @@ dotnet run --project MdbTools.Cli -- export database.mdb Orders
 
 # Show SQL for a stored query
 dotnet run --project MdbTools.Cli -- query database.mdb "Current Product List"
+
+# List forms and reports
+dotnet run --project MdbTools.Cli -- forms database.mdb
+dotnet run --project MdbTools.Cli -- reports database.mdb
+
+# Show table relationships (foreign keys)
+dotnet run --project MdbTools.Cli -- relationships database.mdb
+dotnet run --project MdbTools.Cli -- relationships database.mdb Player  # For a specific table
 ```
 
 ### Example Output
@@ -219,6 +227,10 @@ The main class for interacting with MDB files.
 - `DeleteRow(MdbTable table, int rowIndex)` - Deletes a row
 - `GetQueryNames()` - Returns a list of stored query names
 - `GetQuerySql(string queryName)` - Returns the SQL definition of a stored query
+- `GetFormNames()` - Returns a list of form names
+- `GetReportNames()` - Returns a list of report names
+- `GetRelationships()` - Returns all table relationships (foreign keys)
+- `GetRelationshipsForTable(string tableName)` - Returns relationships for a specific table
 
 ### MdbTable
 

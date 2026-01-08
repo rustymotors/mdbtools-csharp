@@ -214,6 +214,72 @@ public sealed class MdbFile : IDisposable
     }
 
     /// <summary>
+    /// Gets the names of all forms in the database.
+    /// </summary>
+    public IReadOnlyList<string> GetFormNames()
+    {
+        return ReadCatalog(MdbObjectType.Form)
+            .Select(e => e.Name)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Gets the names of all reports in the database.
+    /// </summary>
+    public IReadOnlyList<string> GetReportNames()
+    {
+        return ReadCatalog(MdbObjectType.Report)
+            .Select(e => e.Name)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Gets all relationships (foreign keys) defined in the database.
+    /// </summary>
+    public IReadOnlyList<MdbRelationship> GetRelationships()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var relationships = new List<MdbRelationship>();
+
+        // MSysRelationships contains relationship definitions
+        var sysRelTable = ReadTable("MSysRelationships");
+        if (sysRelTable == null)
+            return relationships;
+
+        foreach (var row in ReadRows(sysRelTable))
+        {
+            var relationship = new MdbRelationship
+            {
+                Name = row.GetValue<string>("szRelationship") ?? "",
+                Flags = row.GetValue<int>("grbit"),
+                ColumnCount = row.GetValue<int>("ccolumn"),
+                ColumnIndex = row.GetValue<int>("icolumn"),
+                ChildTable = row.GetValue<string>("szObject") ?? "",
+                ChildColumn = row.GetValue<string>("szColumn") ?? "",
+                ParentTable = row.GetValue<string>("szReferencedObject") ?? "",
+                ParentColumn = row.GetValue<string>("szReferencedColumn") ?? ""
+            };
+            relationships.Add(relationship);
+        }
+
+        return relationships;
+    }
+
+    /// <summary>
+    /// Gets relationships for a specific table.
+    /// </summary>
+    /// <param name="tableName">The table name to find relationships for.</param>
+    /// <returns>Relationships where the table is either the child or parent.</returns>
+    public IReadOnlyList<MdbRelationship> GetRelationshipsForTable(string tableName)
+    {
+        return GetRelationships()
+            .Where(r => string.Equals(r.ChildTable, tableName, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(r.ParentTable, tableName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    /// <summary>
     /// Gets the SQL definition of a stored query.
     /// </summary>
     /// <param name="queryName">The name of the query.</param>

@@ -22,6 +22,9 @@ class Program
                 "info" => InfoCommand(args),
                 "tables" => TablesCommand(args),
                 "queries" => QueriesCommand(args),
+                "forms" => FormsCommand(args),
+                "reports" => ReportsCommand(args),
+                "relationships" or "rels" => RelationshipsCommand(args),
                 "schema" => SchemaCommand(args),
                 "export" => ExportCommand(args),
                 "query" => QueryCommand(args),
@@ -52,6 +55,9 @@ Commands:
   info <file>                    Show database info (version, page size)
   tables <file>                  List all tables
   queries <file>                 List all stored queries
+  forms <file>                   List all forms
+  reports <file>                 List all reports
+  relationships <file> [table]   Show table relationships (foreign keys)
   schema <file> <table>          Show table schema (columns)
   export <file> <table>          Export table data as CSV
   query <file> <query>           Show SQL for a stored query
@@ -63,6 +69,8 @@ Options:
 Examples:
   mdbtools info database.mdb
   mdbtools tables database.mdb
+  mdbtools relationships database.mdb
+  mdbtools relationships database.mdb Orders
   mdbtools schema database.mdb Customers
   mdbtools export database.mdb Orders
   mdbtools query database.mdb ""Current Product List""
@@ -136,6 +144,80 @@ Examples:
         foreach (var query in queries)
         {
             Console.WriteLine(query);
+        }
+
+        return 0;
+    }
+
+    static int FormsCommand(string[] args)
+    {
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("Usage: mdbtools forms <file>");
+            return 1;
+        }
+
+        var filePath = args[1];
+        using var mdb = MdbFile.Open(filePath);
+
+        var forms = mdb.GetFormNames();
+        foreach (var form in forms)
+        {
+            Console.WriteLine(form);
+        }
+
+        return 0;
+    }
+
+    static int ReportsCommand(string[] args)
+    {
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("Usage: mdbtools reports <file>");
+            return 1;
+        }
+
+        var filePath = args[1];
+        using var mdb = MdbFile.Open(filePath);
+
+        var reports = mdb.GetReportNames();
+        foreach (var report in reports)
+        {
+            Console.WriteLine(report);
+        }
+
+        return 0;
+    }
+
+    static int RelationshipsCommand(string[] args)
+    {
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("Usage: mdbtools relationships <file> [table]");
+            return 1;
+        }
+
+        var filePath = args[1];
+        var tableName = args.Length > 2 ? args[2] : null;
+        
+        using var mdb = MdbFile.Open(filePath);
+
+        var relationships = tableName != null 
+            ? mdb.GetRelationshipsForTable(tableName)
+            : mdb.GetRelationships();
+
+        if (relationships.Count == 0)
+        {
+            Console.WriteLine("No relationships found.");
+            return 0;
+        }
+
+        Console.WriteLine($"{"Child Table",-30} {"Child Column",-25} {"Parent Table",-30} {"Parent Column",-25}");
+        Console.WriteLine(new string('-', 115));
+
+        foreach (var rel in relationships)
+        {
+            Console.WriteLine($"{rel.ChildTable,-30} {rel.ChildColumn,-25} {rel.ParentTable,-30} {rel.ParentColumn,-25}");
         }
 
         return 0;
