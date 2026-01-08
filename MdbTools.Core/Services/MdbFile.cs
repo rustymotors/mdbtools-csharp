@@ -252,9 +252,9 @@ public sealed class MdbFile : IDisposable
             var relationship = new MdbRelationship
             {
                 Name = row.GetValue<string>("szRelationship") ?? "",
-                Flags = row.GetValue<int>("grbit"),
-                ColumnCount = row.GetValue<int>("ccolumn"),
-                ColumnIndex = row.GetValue<int>("icolumn"),
+                Flags = Convert.ToInt32(row["grbit"] ?? 0),
+                ColumnCount = Convert.ToInt32(row["ccolumn"] ?? 0),
+                ColumnIndex = Convert.ToInt32(row["icolumn"] ?? 0),
                 ChildTable = row.GetValue<string>("szObject") ?? "",
                 ChildColumn = row.GetValue<string>("szColumn") ?? "",
                 ParentTable = row.GetValue<string>("szReferencedObject") ?? "",
