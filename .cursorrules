@@ -1,0 +1,149 @@
+# MdbTools C# Port - Project Rules
+
+## Project Overview
+This project is a cross-platform C# port of the [mdbtools](https://github.com/mdbtools/mdbtools) library, 
+which reads Microsoft Access (.mdb/.accdb) database files on non-Windows platforms.
+
+## Source Repositories (Reference)
+
+### Main mdbtools C Source
+- **Repository**: https://github.com/mdbtools/mdbtools
+- **Branch**: `dev`
+- **Key Source Files** (in `src/libmdb/`):
+  - `file.c` - File handling, opening MDB files, reading pages
+  - `catalog.c` - Reading the system catalog (MSysObjects)
+  - `table.c` - Table metadata reading
+  - `data.c` - Data row reading and parsing
+  - `index.c` - Index handling
+  - `backend.c` - SQL generation backends
+  - `money.c` - Currency type handling
+  - `iconv.c` - Character encoding conversion
+  - `props.c` - Database properties
+  - `write.c` - Write support (if needed later)
+
+### Header File (Core Structures)
+- `include/mdbtools.h.in` - Main header with all struct definitions and function declarations
+
+### Test Data
+- **Repository**: https://github.com/mdbtools/mdbtestdata
+- **Test Files** (in `data/`):
+  - `nwind.mdb` - Northwind sample database (JET4/Access 2000)
+  - `ASampleDatabase.accdb` - Access 2007+ format
+  - `DateTestDatabase.mdb` - Date handling tests
+
+### File Format Documentation
+- `HACKING.md` in mdbtools repo - Detailed MDB file format documentation
+
+## Development Principles
+
+### TDD (Test-Driven Development)
+- Write tests FIRST before implementing functionality
+- Red → Green → Refactor cycle
+- Tests should be in `MdbTools.Tests` project using xUnit
+
+### Clean Code
+- Meaningful, descriptive names
+- Small, focused methods (single responsibility)
+- Self-documenting code with minimal comments
+- No magic numbers - use named constants
+
+### SOLID Principles
+- **S**ingle Responsibility: Each class has one reason to change
+- **O**pen/Closed: Open for extension, closed for modification
+- **L**iskov Substitution: Subtypes must be substitutable for base types
+- **I**nterface Segregation: Many specific interfaces over one general
+- **D**ependency Inversion: Depend on abstractions, not concretions
+
+## Project Structure
+
+```
+MdbTools.sln
+├── MdbTools.Core/           # Core library
+│   ├── Interfaces/          # Abstractions (IMdbColumn, IMdbTable, etc.)
+│   ├── Enums/              # MdbColumnType, MdbFileVersion, MdbObjectType
+│   ├── Models/             # Implementation classes
+│   └── Services/           # File reading, parsing services
+├── MdbTools.Tests/          # Unit tests (xUnit)
+│   └── TestData/           # Downloaded test .mdb files
+└── MdbTools.Cli/            # (Future) Command-line tools
+```
+
+## Key Types to Port
+
+### Enums (Already Started)
+- [x] `MdbColumnType` - Column data types (Boolean, Text, Long, etc.)
+- [x] `MdbFileVersion` - JET3, JET4, Access 2007+
+- [x] `MdbObjectType` - Table, Query, Form, Report, etc.
+
+### Core Interfaces (Already Started)
+- [x] `IMdbColumn` - Column metadata
+- [x] `IMdbTable` - Table metadata and row reading
+- [ ] `IMdbIndex` - Index metadata
+- [ ] `IMdbRow` - Row data access
+- [ ] `IMdbDatabase` - Database file access
+
+### Implementations (To Do)
+- [ ] `MdbFile` - Low-level file reading (pages, encryption)
+- [ ] `MdbDatabase` - High-level database access
+- [ ] `MdbTable` - Table implementation
+- [ ] `MdbColumn` - Column implementation
+- [ ] `MdbDataReader` - Row enumeration
+
+## MDB File Format Quick Reference
+
+### Page Size
+- JET3 (Access 97): 2048 bytes
+- JET4+ (Access 2000+): 4096 bytes
+
+### Key Offsets (JET4)
+- Byte 0x14: JET version signature
+- Page 0: Database definition page
+- Page 2: System catalog (MSysObjects)
+
+### Column Types (from mdbtools)
+```
+0x01 = Boolean
+0x02 = Byte
+0x03 = Integer (16-bit)
+0x04 = Long Integer (32-bit)
+0x05 = Currency
+0x06 = Single (float)
+0x07 = Double
+0x08 = DateTime
+0x09 = Binary
+0x0A = Text
+0x0B = OLE
+0x0C = Memo
+0x0F = GUID
+0x10 = Numeric (BCD)
+0x12 = Complex (Access 2007+)
+```
+
+## Testing Strategy
+
+1. **Unit Tests**: Test individual parsing functions with known byte sequences
+2. **Integration Tests**: Test with real .mdb files from mdbtestdata
+3. **Comparison Tests**: Compare output with mdbtools CLI output for verification
+
+## Next Steps (Suggested Order)
+1. Implement `IMdbDatabase` interface
+2. Create `MdbFile` for low-level page reading
+3. Implement version detection (JET3 vs JET4)
+4. Read system catalog (MSysObjects)
+5. Implement table metadata reading
+6. Implement column metadata reading
+7. Implement data row reading
+8. Add support for different column types
+
+## Commands
+
+```bash
+# Build
+dotnet build
+
+# Run tests
+dotnet test
+
+# Run tests with output
+dotnet test --logger "console;verbosity=detailed"
+```

@@ -1,0 +1,19 @@
+# Build outputs
+bin/
+obj/
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
+
+# Test results
+TestResults/
+
+# Temp files
+*.tmp
+*.temp
+
+# Reference repo (cloned separately)
+reference/
