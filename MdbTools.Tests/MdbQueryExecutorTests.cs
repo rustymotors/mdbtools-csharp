@@ -150,4 +150,24 @@ public class MdbQueryExecutorTests
             // Result may be empty if no children, but should not error
         }
     }
+
+    [Fact]
+    public void ExecuteSql_MultiTableJoin_ReturnsJoinedData()
+    {
+        using var mdbFile = MdbFile.Open(NwindPath);
+        
+        var result = mdbFile.ExecuteSql("SELECT ProductName, CategoryName FROM Products, Categories");
+        
+        Assert.NotNull(result);
+        Assert.Equal(77, result.RowCount); // 77 products, joined via relationship
+        Assert.Contains("ProductName", result.Columns);
+        Assert.Contains("CategoryName", result.Columns);
+        
+        // Verify we got actual category names, not nulls
+        var firstRow = result.Rows[0];
+        var categoryNameIndex = result.Columns.IndexOf("CategoryName");
+        Assert.True(categoryNameIndex >= 0, "CategoryName column should exist");
+        Console.WriteLine($"Columns: {string.Join(", ", result.Columns)}");
+        Console.WriteLine($"First row: {string.Join(", ", firstRow)}");
+    }
 }

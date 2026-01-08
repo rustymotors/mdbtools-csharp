@@ -390,53 +390,56 @@ Examples:
     {
         if (args.Length < 3)
         {
-            Console.Error.WriteLine("Usage: mdbtools sql <file> <sql-query>");
-            Console.Error.WriteLine("Note: Only simple SELECT queries are supported.");
+            Console.Error.WriteLine("Usage: mdbtools sql <file> <sql-query> [param=value ...]");
+            Console.Error.WriteLine("Example: mdbtools sql db.mdb \"SELECT * FROM Customers WHERE Country = 'Germany'\"");
             return 1;
         }
 
         var filePath = args[1];
         var sqlQuery = args[2];
         
-        // Very basic SQL parsing - extract table name from SELECT ... FROM <table>
-        var sql = sqlQuery.ToUpperInvariant();
-        if (!sql.Contains("SELECT") || !sql.Contains("FROM"))
+        // Parse parameters (param=value format)
+        var parameters = new Dictionary<string, object?>();
+        for (int i = 3; i < args.Length; i++)
         {
-            Console.Error.WriteLine("Only SELECT queries are supported.");
-            return 1;
+            var parts = args[i].Split('=', 2);
+            if (parts.Length == 2)
+            {
+                var paramName = parts[0].Trim();
+                var paramValue = parts[1].Trim();
+                
+                if (int.TryParse(paramValue, out var intVal))
+                    parameters[paramName] = intVal;
+                else if (double.TryParse(paramValue, out var doubleVal))
+                    parameters[paramName] = doubleVal;
+                else
+                    parameters[paramName] = paramValue;
+            }
         }
-
-        var fromIndex = sql.IndexOf("FROM", StringComparison.Ordinal);
-        var afterFrom = sqlQuery[(fromIndex + 4)..].Trim();
-        
-        // Extract table name (stop at WHERE, ORDER BY, etc.)
-        var tableName = afterFrom.Split(' ', ',', ';')[0].Trim('[', ']', '"');
 
         using var mdb = MdbFile.Open(filePath);
-        var table = mdb.ReadTable(tableName);
-
-        if (table == null)
+        
+        try
         {
-            Console.Error.WriteLine($"Table not found: {tableName}");
+            var result = mdb.ExecuteSql(sqlQuery, parameters.Count > 0 ? parameters : null);
+            
+            // Print as CSV
+            Console.WriteLine(string.Join(",", result.Columns.Select(EscapeCsv)));
+            
+            foreach (var row in result.Rows)
+            {
+                var values = row.Select(v => FormatCsvValue(v));
+                Console.WriteLine(string.Join(",", values));
+            }
+
+            Console.Error.WriteLine($"\n({result.RowCount} rows)");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error executing query: {ex.Message}");
             return 1;
         }
-
-        // For now, just export the whole table
-        // A full implementation would parse and filter columns/rows
-        var columnNames = table.Columns.Select(c => EscapeCsv(c.Name));
-        Console.WriteLine(string.Join(",", columnNames));
-
-        foreach (var row in mdb.ReadRows(table))
-        {
-            var values = new List<string>();
-            for (int i = 0; i < row.ColumnCount; i++)
-            {
-                values.Add(FormatCsvValue(row[i]));
-            }
-            Console.WriteLine(string.Join(",", values));
-        }
-
-        return 0;
     }
 
     static string EscapeCsv(string value)

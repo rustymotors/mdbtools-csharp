@@ -108,37 +108,54 @@ public class SimpleQueryExecutor
             tables.Add((tableName, table, rows));
         }
 
-        // Check if cross product would be too large
-        long estimatedRows = 1;
-        foreach (var (_, _, rows) in tables)
-            estimatedRows *= rows.Count;
-        
-        if (estimatedRows > MaxJoinRows)
-        {
-            throw new InvalidOperationException(
-                $"Query would produce ~{estimatedRows:N0} row combinations. " +
-                $"Limit is {MaxJoinRows:N0}. Use a simpler query or filter tables first.");
-        }
+        // Get relationships to use as implicit join conditions (like Access does)
+        var relationships = _mdbFile.GetRelationships();
+        var joinConditions = FindJoinConditionsFromRelationships(parsed.Tables, relationships);
 
-        // Start with cross product of all tables (nested loop join)
+        // Start with first table
         var resultRows = new List<Dictionary<string, object?>>();
-        
-        // Initialize with first table
         foreach (var row in tables[0].Rows)
         {
             var combined = CreateRowDict(tables[0].Name, tables[0].Table, row);
             resultRows.Add(combined);
         }
 
-        // Cross join with each subsequent table, applying WHERE early if possible
+        // Join with each subsequent table using relationship-based conditions
         for (int t = 1; t < tables.Count; t++)
         {
             var newResults = new List<Dictionary<string, object?>>();
             var (tableName, table, rows) = tables[t];
 
+            // Find join conditions that connect this table to already-joined tables
+            var relevantConditions = joinConditions
+                .Where(jc => IsConditionRelevant(jc, tableName, tables.Take(t).Select(x => x.Name)))
+                .ToList();
+
+            // Build index on the new table's join columns for faster lookup
+            var rowIndex = BuildJoinIndex(tableName, table, rows, relevantConditions);
+
             foreach (var existingRow in resultRows)
             {
-                foreach (var newRow in rows)
+                IEnumerable<MdbRow> matchingRows;
+                
+                if (relevantConditions.Count > 0 && rowIndex != null)
+                {
+                    // Use indexed lookup based on relationship
+                    matchingRows = FindMatchingRows(existingRow, rowIndex, relevantConditions, tableName);
+                }
+                else
+                {
+                    // No relationship found - fall back to cross join (with safety limit)
+                    if (resultRows.Count * rows.Count > MaxJoinRows)
+                    {
+                        throw new InvalidOperationException(
+                            $"No relationship found between {tableName} and other tables. " +
+                            $"Cross join would exceed {MaxJoinRows:N0} rows.");
+                    }
+                    matchingRows = rows;
+                }
+
+                foreach (var newRow in matchingRows)
                 {
                     // Create combined row
                     var combined = new Dictionary<string, object?>(existingRow, StringComparer.OrdinalIgnoreCase);
@@ -158,7 +175,7 @@ public class SimpleQueryExecutor
                     
                     // Safety check
                     if (newResults.Count > MaxJoinRows)
-                        throw new InvalidOperationException($"Result exceeded {MaxJoinRows:N0} rows. Add more WHERE conditions.");
+                        throw new InvalidOperationException($"Result exceeded {MaxJoinRows:N0} rows.");
                 }
             }
             resultRows = newResults;
@@ -191,6 +208,125 @@ public class SimpleQueryExecutor
             }).ToArray()).ToList(),
             RowCount = resultRows.Count
         };
+    }
+
+    private record JoinCondition(string Table1, string Column1, string Table2, string Column2);
+
+    private List<JoinCondition> FindJoinConditionsFromRelationships(
+        List<string> tableNames, 
+        IReadOnlyList<MdbRelationship> relationships)
+    {
+        var conditions = new List<JoinCondition>();
+        var tableSet = new HashSet<string>(tableNames, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var rel in relationships)
+        {
+            // Check if both tables in the relationship are in our query
+            if (tableSet.Contains(rel.ChildTable) && tableSet.Contains(rel.ParentTable))
+            {
+                conditions.Add(new JoinCondition(
+                    rel.ChildTable, rel.ChildColumn,
+                    rel.ParentTable, rel.ParentColumn));
+            }
+        }
+
+        return conditions;
+    }
+
+    private bool IsConditionRelevant(JoinCondition condition, string newTable, IEnumerable<string> existingTables)
+    {
+        var existing = existingTables.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        
+        // Condition is relevant if it connects the new table to an existing table
+        if (string.Equals(condition.Table1, newTable, StringComparison.OrdinalIgnoreCase))
+            return existing.Contains(condition.Table2);
+        if (string.Equals(condition.Table2, newTable, StringComparison.OrdinalIgnoreCase))
+            return existing.Contains(condition.Table1);
+        
+        return false;
+    }
+
+    private Dictionary<string, List<MdbRow>>? BuildJoinIndex(
+        string tableName, 
+        MdbTable table, 
+        List<MdbRow> rows,
+        List<JoinCondition> conditions)
+    {
+        if (conditions.Count == 0)
+            return null;
+
+        // Find the column in this table that's part of a join condition
+        string? indexColumn = null;
+        foreach (var cond in conditions)
+        {
+            if (string.Equals(cond.Table1, tableName, StringComparison.OrdinalIgnoreCase))
+                indexColumn = cond.Column1;
+            else if (string.Equals(cond.Table2, tableName, StringComparison.OrdinalIgnoreCase))
+                indexColumn = cond.Column2;
+            
+            if (indexColumn != null) break;
+        }
+
+        if (indexColumn == null)
+            return null;
+
+        // Build index: column value -> list of rows
+        var index = new Dictionary<string, List<MdbRow>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            var key = row[indexColumn]?.ToString() ?? "";
+            if (!index.TryGetValue(key, out var list))
+            {
+                list = new List<MdbRow>();
+                index[key] = list;
+            }
+            list.Add(row);
+        }
+
+        return index;
+    }
+
+    private IEnumerable<MdbRow> FindMatchingRows(
+        Dictionary<string, object?> existingRow,
+        Dictionary<string, List<MdbRow>> rowIndex,
+        List<JoinCondition> conditions,
+        string newTableName)
+    {
+        // Find the matching column value from the existing row
+        foreach (var cond in conditions)
+        {
+            string lookupColumn;
+            if (string.Equals(cond.Table1, newTableName, StringComparison.OrdinalIgnoreCase))
+            {
+                // New table is Table1, look up value from Table2
+                lookupColumn = cond.Column2;
+            }
+            else if (string.Equals(cond.Table2, newTableName, StringComparison.OrdinalIgnoreCase))
+            {
+                // New table is Table2, look up value from Table1
+                lookupColumn = cond.Column1;
+            }
+            else
+            {
+                continue;
+            }
+
+            // Get the value from the existing row
+            object? lookupValue = null;
+            if (existingRow.TryGetValue(lookupColumn, out lookupValue) ||
+                existingRow.TryGetValue($"{cond.Table1}.{lookupColumn}", out lookupValue) ||
+                existingRow.TryGetValue($"{cond.Table2}.{lookupColumn}", out lookupValue))
+            {
+                var key = lookupValue?.ToString() ?? "";
+                if (rowIndex.TryGetValue(key, out var matchingRows))
+                {
+                    return matchingRows;
+                }
+                return Enumerable.Empty<MdbRow>(); // No matches
+            }
+        }
+
+        return Enumerable.Empty<MdbRow>();
     }
 
     private Dictionary<string, object?> CreateRowDict(string tableName, MdbTable table, MdbRow row)
