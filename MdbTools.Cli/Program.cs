@@ -28,6 +28,7 @@ class Program
                 "schema" => SchemaCommand(args),
                 "export" => ExportCommand(args),
                 "query" or "view" => QueryCommand(args),
+                "exec" => ExecCommand(args),
                 "sql" => SqlCommand(args),
                 "--help" or "-h" or "help" => ShowUsage(),
                 _ => UnknownCommand(command)
@@ -61,6 +62,7 @@ Commands:
   schema <file> <table>          Show table schema (columns)
   export <file> <table>          Export table data as CSV
   query|view <file> <name>       Show SQL for a stored query/view
+  exec <file> <query-name>       Execute a stored query and show results
   sql <file> <sql>               Execute SQL query (SELECT only)
 
 Options:
@@ -319,6 +321,48 @@ Examples:
 
         Console.WriteLine(sql);
         return 0;
+    }
+
+    static int ExecCommand(string[] args)
+    {
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("Usage: mdbtools exec <file> <query-name>");
+            return 1;
+        }
+
+        var filePath = args[1];
+        var queryName = args[2];
+        
+        using var mdb = MdbFile.Open(filePath);
+        
+        try
+        {
+            var result = mdb.ExecuteQuery(queryName);
+            
+            if (result == null)
+            {
+                Console.Error.WriteLine($"Query not found: {queryName}");
+                return 1;
+            }
+
+            // Print as CSV
+            Console.WriteLine(string.Join(",", result.Columns.Select(EscapeCsv)));
+            
+            foreach (var row in result.Rows)
+            {
+                var values = row.Select(v => FormatCsvValue(v));
+                Console.WriteLine(string.Join(",", values));
+            }
+
+            Console.Error.WriteLine($"\n({result.RowCount} rows)");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error executing query: {ex.Message}");
+            return 1;
+        }
     }
 
     static int SqlCommand(string[] args)

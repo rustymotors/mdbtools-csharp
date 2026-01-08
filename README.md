@@ -51,6 +51,12 @@ dotnet run --project MdbTools.Cli -- export database.mdb Orders
 # Show SQL for a stored query
 dotnet run --project MdbTools.Cli -- query database.mdb "Current Product List"
 
+# Execute a stored query and get results
+dotnet run --project MdbTools.Cli -- exec database.mdb "Current Product List"
+
+# Execute custom SQL
+dotnet run --project MdbTools.Cli -- sql database.mdb "SELECT CustomerID, CompanyName FROM Customers WHERE Country = 'Germany'"
+
 # List forms and reports
 dotnet run --project MdbTools.Cli -- forms database.mdb
 dotnet run --project MdbTools.Cli -- reports database.mdb
@@ -180,6 +186,33 @@ var sql = mdbFile.GetQuerySql("Current Product List");
 Console.WriteLine(sql);
 // Output: SELECT [Product List].ProductID, [Product List].ProductName FROM [Products] ...
 ```
+
+### Executing Queries
+
+```csharp
+using MdbTools.Core.Services;
+
+using var mdbFile = MdbFile.Open("path/to/database.mdb");
+
+// Execute a stored query
+var result = mdbFile.ExecuteQuery("Current Product List");
+if (result != null)
+{
+    Console.WriteLine($"Columns: {string.Join(", ", result.Columns)}");
+    Console.WriteLine($"Rows: {result.RowCount}");
+    
+    foreach (var row in result.Rows)
+    {
+        Console.WriteLine(string.Join(", ", row));
+    }
+}
+
+// Execute custom SQL
+var customResult = mdbFile.ExecuteSql("SELECT CustomerID, CompanyName FROM Customers WHERE Country = 'Germany'");
+Console.WriteLine(customResult.ToTableString());
+```
+
+**Note:** The query executor supports basic SELECT statements with WHERE, ORDER BY, and simple 2-table JOINs. Complex Access-specific query features may not be fully supported.
 
 ## Supported Column Types
 

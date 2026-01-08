@@ -280,6 +280,29 @@ public sealed class MdbFile : IDisposable
     }
 
     /// <summary>
+    /// Executes a stored query/view by name and returns the results.
+    /// </summary>
+    /// <param name="queryName">The name of the stored query.</param>
+    /// <returns>Query results, or null if query not found.</returns>
+    public QueryResult? ExecuteQuery(string queryName)
+    {
+        var executor = new SimpleQueryExecutor(this);
+        return executor.ExecuteStoredQuery(queryName);
+    }
+
+    /// <summary>
+    /// Executes a SQL query and returns the results.
+    /// Supports: SELECT columns FROM table [WHERE conditions] [ORDER BY column]
+    /// </summary>
+    /// <param name="sql">The SQL query to execute.</param>
+    /// <returns>Query results.</returns>
+    public QueryResult ExecuteSql(string sql)
+    {
+        var executor = new SimpleQueryExecutor(this);
+        return executor.ExecuteSql(sql);
+    }
+
+    /// <summary>
     /// Gets the SQL definition of a stored query.
     /// </summary>
     /// <param name="queryName">The name of the query.</param>
