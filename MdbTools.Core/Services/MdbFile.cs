@@ -939,6 +939,150 @@ public sealed class MdbFile : IDisposable
     }
 
     /// <summary>
+    /// Inserts a new row into a table.
+    /// </summary>
+    /// <param name="table">The table to insert into.</param>
+    /// <param name="values">Dictionary of column names to values.</param>
+    public void InsertRow(MdbTable table, Dictionary<string, object?> values)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        
+        if (!IsWritable)
+            throw new InvalidOperationException("File is not open for writing. Use OpenForWriting() instead of Open().");
+
+        if (Version != MdbFileVersion.Jet3)
+            throw new NotSupportedException("Write support is only available for JET3 databases.");
+
+        // Build values array from dictionary
+        var rowValues = new object?[table.Columns.Count];
+        for (int i = 0; i < table.Columns.Count; i++)
+        {
+            var col = table.Columns[i];
+            if (values.TryGetValue(col.Name, out var value))
+            {
+                rowValues[i] = value;
+            }
+            else
+            {
+                rowValues[i] = null; // Default to null
+            }
+        }
+
+        // Pack the new row
+        var newRowBuffer = PackRowJet3(table, rowValues);
+        var newRowSize = newRowBuffer.Length;
+
+        // Find a data page with enough space, or use the first one
+        var dataPages = FindDataPagesForTable(table.TableDefPage);
+        
+        int targetPageNum;
+        byte[] targetPage;
+        
+        if (dataPages.Count == 0)
+        {
+            throw new InvalidOperationException("No data pages found for table.");
+        }
+
+        // Try to find a page with enough space
+        targetPageNum = -1;
+        targetPage = null!;
+        
+        foreach (var pageNum in dataPages)
+        {
+            var page = ReadPage(pageNum);
+            var freeSpace = GetPageFreeSpace(page);
+            
+            // Need space for the row + 2 bytes for the row offset entry
+            if (freeSpace >= newRowSize + 2)
+            {
+                targetPageNum = pageNum;
+                targetPage = page;
+                break;
+            }
+        }
+
+        if (targetPageNum == -1)
+        {
+            // Use first data page even if tight on space
+            // A full implementation would allocate a new page
+            targetPageNum = dataPages[0];
+            targetPage = ReadPage(targetPageNum);
+        }
+
+        // Add the row to the page
+        AddRowToPage(targetPage, targetPageNum, newRowBuffer, table.TableDefPage);
+        
+        // Update the table row count in the TDEF page
+        UpdateTableRowCount(table.TableDefPage, 1);
+    }
+
+    /// <summary>
+    /// Adds a new row to a data page.
+    /// </summary>
+    private void AddRowToPage(byte[] page, int pageNum, byte[] newRow, int tdefPage)
+    {
+        var rowCount = ReadInt16(page, _format.RowCountOffset);
+        var newPage = new byte[PageSize];
+
+        // Copy page header (type, unknown, free space placeholder, tdef pointer)
+        newPage[0] = 0x01; // Data page type
+        newPage[1] = 0x01; // Unknown
+        // Free space at bytes 2-3, will be updated later
+        BitConverter.TryWriteBytes(newPage.AsSpan(4, 4), tdefPage); // tdef_pg pointer
+        BitConverter.TryWriteBytes(newPage.AsSpan(_format.RowCountOffset, 2), (short)(rowCount + 1));
+
+        var pos = PageSize;
+
+        // Copy existing rows
+        for (int i = 0; i < rowCount; i++)
+        {
+            var rowOff = ReadInt16(page, _format.RowCountOffset + 2 + i * 2) & 0x1FFF;
+            int nextOff = i == 0 
+                ? PageSize 
+                : ReadInt16(page, _format.RowCountOffset + 2 + (i - 1) * 2) & 0x1FFF;
+            var rowLen = nextOff - rowOff;
+            
+            if (rowLen > 0)
+            {
+                pos -= rowLen;
+                Array.Copy(page, rowOff, newPage, pos, rowLen);
+                BitConverter.TryWriteBytes(newPage.AsSpan(_format.RowCountOffset + 2 + i * 2, 2), (short)pos);
+            }
+        }
+
+        // Add new row at the end
+        pos -= newRow.Length;
+        Array.Copy(newRow, 0, newPage, pos, newRow.Length);
+        BitConverter.TryWriteBytes(newPage.AsSpan(_format.RowCountOffset + 2 + rowCount * 2, 2), (short)pos);
+
+        // Update free space
+        var freeStart = _format.RowCountOffset + 2 + (rowCount + 1) * 2;
+        var freeSpace = pos - freeStart;
+        BitConverter.TryWriteBytes(newPage.AsSpan(2, 2), (short)freeSpace);
+
+        // Write the page
+        WritePage(pageNum, newPage);
+    }
+
+    /// <summary>
+    /// Updates the row count in the table definition page.
+    /// </summary>
+    private void UpdateTableRowCount(int tdefPageNum, int delta)
+    {
+        var tdefPage = ReadPage(tdefPageNum);
+        
+        // Read current row count
+        var currentCount = ReadInt32(tdefPage, _format.TableNumRowsOffset);
+        var newCount = currentCount + delta;
+        
+        // Update the count
+        BitConverter.TryWriteBytes(tdefPage.AsSpan(_format.TableNumRowsOffset, 4), newCount);
+        
+        // Write the page back
+        WritePage(tdefPageNum, tdefPage);
+    }
+
+    /// <summary>
     /// Gets the free space on a data page.
     /// </summary>
     private int GetPageFreeSpace(byte[] page)

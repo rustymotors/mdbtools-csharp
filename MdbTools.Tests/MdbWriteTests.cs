@@ -114,4 +114,68 @@ public class MdbWriteTests
             File.Delete(tempPath);
         }
     }
+
+    [Fact]
+    public void InsertRow_AddsNewRow()
+    {
+        var tempPath = GetTempCopyPath();
+        try
+        {
+            int originalRowCount;
+            
+            // Get original row count
+            using (var mdbFile = MdbFile.Open(tempPath))
+            {
+                var table = mdbFile.ReadTable("Player");
+                Assert.NotNull(table);
+                originalRowCount = mdbFile.ReadRows(table).Count();
+            }
+
+            // Insert a new row
+            using (var mdbFile = MdbFile.OpenForWriting(tempPath))
+            {
+                var table = mdbFile.ReadTable("Player");
+                Assert.NotNull(table);
+                
+                mdbFile.InsertRow(table, new Dictionary<string, object?>
+                {
+                    { "PlayerID", 9999 },
+                    { "CustomerID", 0 },
+                    { "PlayerTypeID", 1 },
+                    { "BankBalance", 500000 },
+                    { "NumCarsOwned", 0 },
+                    { "DriverStyle", (byte)0 },
+                    { "LPCode", 0 },
+                    { "CarNum1", "0 " },
+                    { "CarNum2", "0 " },
+                    { "CarNum3", "0 " },
+                    { "CarNum4", "0 " },
+                    { "CarNum5", "0 " },
+                    { "CarNum6", "0 " },
+                    { "Persona", "NewPlayer" }
+                });
+            }
+
+            // Verify the insert
+            using (var mdbFile = MdbFile.Open(tempPath))
+            {
+                var table = mdbFile.ReadTable("Player");
+                Assert.NotNull(table);
+                var rows = mdbFile.ReadRows(table).ToList();
+                
+                Assert.Equal(originalRowCount + 1, rows.Count);
+                
+                // Find the new row
+                var newRow = rows.FirstOrDefault(r => 
+                    Convert.ToInt32(r.GetValue("PlayerID")) == 9999);
+                Assert.NotNull(newRow);
+                Assert.Equal("NewPlayer", newRow.GetValue("Persona")?.ToString());
+                Assert.Equal(500000, Convert.ToInt32(newRow.GetValue("BankBalance")));
+            }
+        }
+        finally
+        {
+            File.Delete(tempPath);
+        }
+    }
 }

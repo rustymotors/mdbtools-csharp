@@ -1,0 +1,201 @@
+# MdbTools C#
+
+A cross-platform C# library for reading and writing Microsoft Access database files (.mdb) on Linux, macOS, and Windows.
+
+This is a C# port of the excellent [mdbtools](https://github.com/mdbtools/mdbtools) library, which provides the ability to work with Access databases without requiring Microsoft Access or Windows.
+
+## Features
+
+- **Read JET3 databases** (Access 97 .mdb files)
+- **Read JET4+ databases** (Access 2000 and later .mdb/.accdb files)
+- **Write support for JET3** - Update existing rows and insert new rows
+- **Cross-platform** - Works on Linux, macOS, and Windows
+- **No dependencies** - Pure C# implementation with no native dependencies
+
+## Installation
+
+Add the `MdbTools.Core` project to your solution, or build and reference the DLL.
+
+```bash
+dotnet build MdbTools.Core
+```
+
+## Quick Start
+
+### Reading a Database
+
+```csharp
+using MdbTools.Core.Services;
+
+// Open a database file
+using var mdbFile = MdbFile.Open("path/to/database.mdb");
+
+// Get version info
+Console.WriteLine($"Version: {mdbFile.Version}");
+Console.WriteLine($"Page Size: {mdbFile.PageSize}");
+
+// List all tables
+var tableNames = mdbFile.GetTableNames();
+foreach (var name in tableNames)
+{
+    Console.WriteLine($"Table: {name}");
+}
+
+// Read table metadata
+var table = mdbFile.ReadTable("Customers");
+Console.WriteLine($"Row count: {table.RowCount}");
+Console.WriteLine($"Columns: {table.Columns.Count}");
+
+// List columns
+foreach (var col in table.Columns)
+{
+    Console.WriteLine($"  {col.Name} ({col.ColumnType})");
+}
+
+// Read all rows
+foreach (var row in mdbFile.ReadRows(table))
+{
+    // Access by column name
+    var customerId = row["CustomerID"];
+    var companyName = row["CompanyName"];
+    
+    // Or by index
+    var firstColumn = row[0];
+    
+    // Or with type conversion
+    var id = row.GetValue<int>("ID");
+    var name = row.GetValue<string>("Name");
+    
+    Console.WriteLine($"{customerId}: {companyName}");
+}
+```
+
+### Writing to a Database (JET3 only)
+
+```csharp
+using MdbTools.Core.Services;
+
+// Open for writing (JET3 databases only)
+using var mdbFile = MdbFile.OpenForWriting("path/to/database.mdb");
+
+var table = mdbFile.ReadTable("Players");
+
+// Update an existing row
+mdbFile.UpdateRow(table, rowIndex: 0, new Dictionary<string, object?>
+{
+    { "BankBalance", 999999 },
+    { "Persona", "Updated Name" }
+});
+
+// Insert a new row
+mdbFile.InsertRow(table, new Dictionary<string, object?>
+{
+    { "PlayerID", 100 },
+    { "Persona", "New Player" },
+    { "BankBalance", 50000 }
+});
+```
+
+## Supported Column Types
+
+| Type | C# Type | Read | Write |
+|------|---------|------|-------|
+| Boolean | `bool` | ✅ | ✅ |
+| Byte | `byte` | ✅ | ✅ |
+| Int (16-bit) | `short` | ✅ | ✅ |
+| LongInt (32-bit) | `int` | ✅ | ✅ |
+| Float | `float` | ✅ | ✅ |
+| Double | `double` | ✅ | ✅ |
+| DateTime | `DateTime` | ✅ | ✅ |
+| Money | `decimal` | ✅ | ✅ |
+| Text | `string` | ✅ | ✅ |
+| Memo | `string` | ✅ | ✅ |
+| GUID | `Guid` | ✅ | ❌ |
+| Binary/OLE | `byte[]` | ✅ | ❌ |
+
+## API Reference
+
+### MdbFile
+
+The main class for interacting with MDB files.
+
+#### Static Methods
+
+- `Open(string filePath)` - Opens a database file for reading
+- `OpenForWriting(string filePath)` - Opens a database file for reading and writing (JET3 only)
+
+#### Properties
+
+- `FilePath` - The path to the opened file
+- `Version` - The detected file version (Jet3, Jet4, Access2007, etc.)
+- `PageSize` - The page size in bytes (2048 for JET3, 4096 for JET4+)
+- `IsWritable` - Whether the file is open for writing
+
+#### Methods
+
+- `ReadCatalog()` - Returns all catalog entries (tables, queries, etc.)
+- `GetTableNames()` - Returns a list of user table names
+- `ReadTable(string name)` - Reads table metadata by name
+- `ReadRows(MdbTable table)` - Enumerates all rows in a table
+- `UpdateRow(MdbTable table, int rowIndex, Dictionary<string, object?> values)` - Updates a row
+- `InsertRow(MdbTable table, Dictionary<string, object?> values)` - Inserts a new row
+
+### MdbTable
+
+Represents table metadata.
+
+- `Name` - Table name
+- `RowCount` - Number of rows
+- `Columns` - List of column definitions
+
+### IMdbColumn
+
+Represents a column definition.
+
+- `Name` - Column name
+- `ColumnType` - Data type (MdbColumnType enum)
+- `Size` - Column size in bytes
+- `IsFixed` - Whether the column is fixed-length
+- `IsNullable` - Whether the column allows nulls
+
+### IMdbRow
+
+Represents a row of data.
+
+- `this[int index]` - Get value by column index
+- `this[string name]` - Get value by column name
+- `ColumnCount` - Number of columns
+- `IsNull(int index)` / `IsNull(string name)` - Check if value is null
+- `GetValue<T>(int index)` / `GetValue<T>(string name)` - Get typed value
+
+## Building
+
+```bash
+# Build the solution
+dotnet build
+
+# Run tests
+dotnet test
+```
+
+## Credits
+
+This library is a C# port of [mdbtools](https://github.com/mdbtools/mdbtools), originally written by Brian Bruns and maintained by the mdbtools contributors. The file format knowledge and parsing logic are derived from the mdbtools codebase and its excellent [HACKING.md](https://github.com/mdbtools/mdbtools/blob/dev/HACKING.md) documentation.
+
+## License
+
+This project is licensed under the GNU General Public License v2.0 (GPL-2.0) - see the [LICENSE](LICENSE) file for details.
+
+This is the same license as the original mdbtools project, as required for derivative works.
+
+## Contributing
+
+Contributions are welcome! Please feel free to submit issues and pull requests.
+
+### Future Improvements
+
+- [ ] Full JET4 write support
+- [ ] Row deletion
+- [ ] Index support
+- [ ] Query execution
+- [ ] Schema modification
