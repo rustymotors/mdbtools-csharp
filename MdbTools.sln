@@ -7,6 +7,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MdbTools.Core", "MdbTools.C
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MdbTools.Tests", "MdbTools.Tests\MdbTools.Tests.csproj", "{A10119A4-9B44-437A-BC78-2AADD18B9011}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MdbTools.Cli", "MdbTools.Cli\MdbTools.Cli.csproj", "{FBDFEB61-87B4-4DDF-AB1A-EC1CCADBDE92}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -24,5 +26,9 @@ Global
 		{A10119A4-9B44-437A-BC78-2AADD18B9011}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A10119A4-9B44-437A-BC78-2AADD18B9011}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A10119A4-9B44-437A-BC78-2AADD18B9011}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FBDFEB61-87B4-4DDF-AB1A-EC1CCADBDE92}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FBDFEB61-87B4-4DDF-AB1A-EC1CCADBDE92}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FBDFEB61-87B4-4DDF-AB1A-EC1CCADBDE92}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FBDFEB61-87B4-4DDF-AB1A-EC1CCADBDE92}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

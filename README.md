@@ -20,6 +20,60 @@ Add the `MdbTools.Core` project to your solution, or build and reference the DLL
 dotnet build MdbTools.Core
 ```
 
+## Command-Line Interface
+
+A CLI tool is included for testing and quick access to MDB files without writing code.
+
+### Build the CLI
+
+```bash
+dotnet build MdbTools.Cli
+```
+
+### CLI Commands
+
+```bash
+# Show database info
+dotnet run --project MdbTools.Cli -- info database.mdb
+
+# List all tables
+dotnet run --project MdbTools.Cli -- tables database.mdb
+
+# List all stored queries
+dotnet run --project MdbTools.Cli -- queries database.mdb
+
+# Show table schema
+dotnet run --project MdbTools.Cli -- schema database.mdb Customers
+
+# Export table data as CSV
+dotnet run --project MdbTools.Cli -- export database.mdb Orders
+
+# Show SQL for a stored query
+dotnet run --project MdbTools.Cli -- query database.mdb "Current Product List"
+```
+
+### Example Output
+
+```
+$ dotnet run --project MdbTools.Cli -- info nwind.mdb
+File: nwind.mdb
+Version: Jet3
+Page Size: 2048 bytes
+Tables: 9
+Queries: 22
+
+$ dotnet run --project MdbTools.Cli -- schema nwind.mdb Customers
+Table: Customers
+Rows: 91
+Columns: 11
+
+Name                           Type            Size     Nullable  
+-----------------------------------------------------------------
+CustomerID                     Text            5        No        
+CompanyName                    Text            40       No        
+...
+```
+
 ## Quick Start
 
 ### Reading a Database

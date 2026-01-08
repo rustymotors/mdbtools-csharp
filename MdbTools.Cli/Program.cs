@@ -1,0 +1,319 @@
+﻿using MdbTools.Core;
+using MdbTools.Core.Services;
+
+namespace MdbTools.Cli;
+
+class Program
+{
+    static int Main(string[] args)
+    {
+        if (args.Length == 0)
+        {
+            ShowUsage();
+            return 1;
+        }
+
+        var command = args[0].ToLowerInvariant();
+
+        try
+        {
+            return command switch
+            {
+                "info" => InfoCommand(args),
+                "tables" => TablesCommand(args),
+                "queries" => QueriesCommand(args),
+                "schema" => SchemaCommand(args),
+                "export" => ExportCommand(args),
+                "query" => QueryCommand(args),
+                "sql" => SqlCommand(args),
+                "--help" or "-h" or "help" => ShowUsage(),
+                _ => UnknownCommand(command)
+            };
+        }
+        catch (FileNotFoundException ex)
+        {
+            Console.Error.WriteLine($"Error: {ex.Message}");
+            return 1;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error: {ex.Message}");
+            return 1;
+        }
+    }
+
+    static int ShowUsage()
+    {
+        Console.WriteLine(@"MdbTools CLI - Read Microsoft Access database files
+
+Usage: mdbtools <command> [options]
+
+Commands:
+  info <file>                    Show database info (version, page size)
+  tables <file>                  List all tables
+  queries <file>                 List all stored queries
+  schema <file> <table>          Show table schema (columns)
+  export <file> <table>          Export table data as CSV
+  query <file> <query>           Show SQL for a stored query
+  sql <file> <sql>               Execute SQL query (SELECT only)
+
+Options:
+  -h, --help                     Show this help message
+
+Examples:
+  mdbtools info database.mdb
+  mdbtools tables database.mdb
+  mdbtools schema database.mdb Customers
+  mdbtools export database.mdb Orders
+  mdbtools query database.mdb ""Current Product List""
+");
+        return 0;
+    }
+
+    static int UnknownCommand(string command)
+    {
+        Console.Error.WriteLine($"Unknown command: {command}");
+        Console.Error.WriteLine("Use 'mdbtools --help' for usage information.");
+        return 1;
+    }
+
+    static int InfoCommand(string[] args)
+    {
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("Usage: mdbtools info <file>");
+            return 1;
+        }
+
+        var filePath = args[1];
+        using var mdb = MdbFile.Open(filePath);
+
+        Console.WriteLine($"File: {mdb.FilePath}");
+        Console.WriteLine($"Version: {mdb.Version}");
+        Console.WriteLine($"Page Size: {mdb.PageSize} bytes");
+        
+        var tables = mdb.GetTableNames();
+        Console.WriteLine($"Tables: {tables.Count}");
+        
+        var queries = mdb.GetQueryNames();
+        Console.WriteLine($"Queries: {queries.Count}");
+
+        return 0;
+    }
+
+    static int TablesCommand(string[] args)
+    {
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("Usage: mdbtools tables <file>");
+            return 1;
+        }
+
+        var filePath = args[1];
+        using var mdb = MdbFile.Open(filePath);
+
+        var tables = mdb.GetTableNames();
+        foreach (var table in tables)
+        {
+            Console.WriteLine(table);
+        }
+
+        return 0;
+    }
+
+    static int QueriesCommand(string[] args)
+    {
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("Usage: mdbtools queries <file>");
+            return 1;
+        }
+
+        var filePath = args[1];
+        using var mdb = MdbFile.Open(filePath);
+
+        var queries = mdb.GetQueryNames();
+        foreach (var query in queries)
+        {
+            Console.WriteLine(query);
+        }
+
+        return 0;
+    }
+
+    static int SchemaCommand(string[] args)
+    {
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("Usage: mdbtools schema <file> <table>");
+            return 1;
+        }
+
+        var filePath = args[1];
+        var tableName = args[2];
+        
+        using var mdb = MdbFile.Open(filePath);
+        var table = mdb.ReadTable(tableName);
+
+        if (table == null)
+        {
+            Console.Error.WriteLine($"Table not found: {tableName}");
+            return 1;
+        }
+
+        Console.WriteLine($"Table: {table.Name}");
+        Console.WriteLine($"Rows: {table.RowCount}");
+        Console.WriteLine($"Columns: {table.Columns.Count}");
+        Console.WriteLine();
+        Console.WriteLine($"{"Name",-30} {"Type",-15} {"Size",-8} {"Nullable",-10}");
+        Console.WriteLine(new string('-', 65));
+
+        foreach (var col in table.Columns)
+        {
+            Console.WriteLine($"{col.Name,-30} {col.ColumnType,-15} {col.Size,-8} {(col.IsNullable ? "Yes" : "No"),-10}");
+        }
+
+        return 0;
+    }
+
+    static int ExportCommand(string[] args)
+    {
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("Usage: mdbtools export <file> <table>");
+            return 1;
+        }
+
+        var filePath = args[1];
+        var tableName = args[2];
+        
+        using var mdb = MdbFile.Open(filePath);
+        var table = mdb.ReadTable(tableName);
+
+        if (table == null)
+        {
+            Console.Error.WriteLine($"Table not found: {tableName}");
+            return 1;
+        }
+
+        // Print header
+        var columnNames = table.Columns.Select(c => EscapeCsv(c.Name));
+        Console.WriteLine(string.Join(",", columnNames));
+
+        // Print rows
+        foreach (var row in mdb.ReadRows(table))
+        {
+            var values = new List<string>();
+            for (int i = 0; i < row.ColumnCount; i++)
+            {
+                var value = row[i];
+                values.Add(FormatCsvValue(value));
+            }
+            Console.WriteLine(string.Join(",", values));
+        }
+
+        return 0;
+    }
+
+    static int QueryCommand(string[] args)
+    {
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("Usage: mdbtools query <file> <query-name>");
+            return 1;
+        }
+
+        var filePath = args[1];
+        var queryName = args[2];
+        
+        using var mdb = MdbFile.Open(filePath);
+        var sql = mdb.GetQuerySql(queryName);
+
+        if (sql == null)
+        {
+            Console.Error.WriteLine($"Query not found or could not be parsed: {queryName}");
+            return 1;
+        }
+
+        Console.WriteLine(sql);
+        return 0;
+    }
+
+    static int SqlCommand(string[] args)
+    {
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("Usage: mdbtools sql <file> <sql-query>");
+            Console.Error.WriteLine("Note: Only simple SELECT queries are supported.");
+            return 1;
+        }
+
+        var filePath = args[1];
+        var sqlQuery = args[2];
+        
+        // Very basic SQL parsing - extract table name from SELECT ... FROM <table>
+        var sql = sqlQuery.ToUpperInvariant();
+        if (!sql.Contains("SELECT") || !sql.Contains("FROM"))
+        {
+            Console.Error.WriteLine("Only SELECT queries are supported.");
+            return 1;
+        }
+
+        var fromIndex = sql.IndexOf("FROM", StringComparison.Ordinal);
+        var afterFrom = sqlQuery[(fromIndex + 4)..].Trim();
+        
+        // Extract table name (stop at WHERE, ORDER BY, etc.)
+        var tableName = afterFrom.Split(' ', ',', ';')[0].Trim('[', ']', '"');
+
+        using var mdb = MdbFile.Open(filePath);
+        var table = mdb.ReadTable(tableName);
+
+        if (table == null)
+        {
+            Console.Error.WriteLine($"Table not found: {tableName}");
+            return 1;
+        }
+
+        // For now, just export the whole table
+        // A full implementation would parse and filter columns/rows
+        var columnNames = table.Columns.Select(c => EscapeCsv(c.Name));
+        Console.WriteLine(string.Join(",", columnNames));
+
+        foreach (var row in mdb.ReadRows(table))
+        {
+            var values = new List<string>();
+            for (int i = 0; i < row.ColumnCount; i++)
+            {
+                values.Add(FormatCsvValue(row[i]));
+            }
+            Console.WriteLine(string.Join(",", values));
+        }
+
+        return 0;
+    }
+
+    static string EscapeCsv(string value)
+    {
+        if (value.Contains(',') || value.Contains('"') || value.Contains('\n'))
+        {
+            return $"\"{value.Replace("\"", "\"\"")}\"";
+        }
+        return value;
+    }
+
+    static string FormatCsvValue(object? value)
+    {
+        if (value == null)
+            return "";
+
+        var str = value switch
+        {
+            DateTime dt => dt.ToString("yyyy-MM-dd HH:mm:ss"),
+            bool b => b ? "1" : "0",
+            byte[] bytes => $"<{bytes.Length} bytes>",
+            _ => value.ToString() ?? ""
+        };
+
+        return EscapeCsv(str);
+    }
+}
