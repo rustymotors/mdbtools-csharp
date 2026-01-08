@@ -21,13 +21,13 @@ class Program
             {
                 "info" => InfoCommand(args),
                 "tables" => TablesCommand(args),
-                "queries" => QueriesCommand(args),
+                "queries" or "views" => QueriesCommand(args),
                 "forms" => FormsCommand(args),
                 "reports" => ReportsCommand(args),
                 "relationships" or "rels" => RelationshipsCommand(args),
                 "schema" => SchemaCommand(args),
                 "export" => ExportCommand(args),
-                "query" => QueryCommand(args),
+                "query" or "view" => QueryCommand(args),
                 "sql" => SqlCommand(args),
                 "--help" or "-h" or "help" => ShowUsage(),
                 _ => UnknownCommand(command)
@@ -54,13 +54,13 @@ Usage: mdbtools <command> [options]
 Commands:
   info <file>                    Show database info (version, page size)
   tables <file>                  List all tables
-  queries <file>                 List all stored queries
+  queries|views <file>           List all stored queries/views
   forms <file>                   List all forms
   reports <file>                 List all reports
   relationships <file> [table]   Show table relationships (foreign keys)
   schema <file> <table>          Show table schema (columns)
   export <file> <table>          Export table data as CSV
-  query <file> <query>           Show SQL for a stored query
+  query|view <file> <name>       Show SQL for a stored query/view
   sql <file> <sql>               Execute SQL query (SELECT only)
 
 Options:
